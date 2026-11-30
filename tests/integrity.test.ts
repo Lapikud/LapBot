@@ -427,6 +427,38 @@ describe('movies', () => {
       ).toContain('Perfect Blue');
     });
 
+    it('retries the posted poll edit when a saved option is already present', async () => {
+      const { movies, member, messenger } = setup();
+
+      await movies.suggest(member, suggestion('Akira'));
+      await movies.suggest(member, suggestion('Paprika'));
+      await movies.vote(member, {
+        channelId: 'c',
+        count: 2,
+        mentions: { users: ['123'] },
+      });
+      messenger.edit.mockRejectedValueOnce(new Error('Discord unavailable'));
+      await movies.suggest(member, suggestion('Perfect Blue'));
+
+      await movies.syncOpenVotes(member.guildId);
+
+      expect(messenger.edit).toHaveBeenCalledTimes(2);
+      expect(messenger.edit.mock.lastCall?.[2].content).toContain(
+        'Perfect Blue',
+      );
+      expect(messenger.edit.mock.lastCall?.[2].content).toContain('<@123>');
+      expect(messenger.edit.mock.lastCall?.[2].mentions).toEqual({});
+      const choice = messenger.edit.mock.lastCall?.[2].controls?.[0]?.[0];
+
+      if (choice?.kind !== 'select') {
+        throw new Error('Missing poll choices');
+      }
+
+      expect(choice.options.map((option) => option.label)).toContain(
+        '3. Perfect Blue',
+      );
+    });
+
     it('posts the link for a new option beside the open movie vote', async () => {
       const { movies, member, messenger } = setup();
 

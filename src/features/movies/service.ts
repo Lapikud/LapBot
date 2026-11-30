@@ -180,12 +180,17 @@ export function createMovieService(deps: Deps) {
           );
 
           await sequential(candidates, (movie) =>
-            polls.appendOption(poll.id, {
-              label: movieLabel(movie).slice(0, maxOptionLength),
-              ref: String(movie.id),
-              url: movieLinks(movie)[0]?.url ?? null,
-            }),
+            polls.appendOption(
+              poll.id,
+              {
+                label: movieLabel(movie).slice(0, maxOptionLength),
+                ref: String(movie.id),
+                url: movieLinks(movie)[0]?.url ?? null,
+              },
+              false,
+            ),
           );
+          await polls.refresh(poll.id);
         }),
     );
   };
