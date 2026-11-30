@@ -1,7 +1,12 @@
 import { and, asc, count, countDistinct, desc, eq } from 'drizzle-orm';
 import type { PollWithOptions, PollRepository } from '~/features/polls/model';
 import type { Db } from '../client';
-import { isPollOpen, tally, validatePollOptions } from '~/features/polls/rules';
+import {
+  isPollOpen,
+  maxPollOptions,
+  tally,
+  validatePollOptions,
+} from '~/features/polls/rules';
 import { validatePollResponse } from '~/features/polls/form';
 import { UserError } from '~/core/errors';
 import { pollOptions, polls, pollVotes } from './table';
@@ -181,6 +186,57 @@ export function createPollRepository(db: Db): PollRepository {
         .orderBy(desc(polls.id))
         .limit(25);
     },
+    openBySource: async (guildId, source) =>
+      db
+        .select()
+        .from(polls)
+        .where(
+          and(
+            eq(polls.guildId, guildId),
+            eq(polls.source, source),
+            eq(polls.status, 'open'),
+          ),
+        ),
+    appendOption: async (id, option) =>
+      db.transaction(async (tx) => {
+        const [poll] = await tx
+          .select()
+          .from(polls)
+          .where(eq(polls.id, id))
+          .for('update');
+
+        if (!poll || !isPollOpen(poll)) {
+          return false;
+        }
+
+        const existing = await tx
+          .select()
+          .from(pollOptions)
+          .where(eq(pollOptions.pollId, id));
+
+        if (
+          existing.length >= maxPollOptions ||
+          existing.some(
+            (row) =>
+              row.ref === option.ref ||
+              row.label.toLowerCase() === option.label.toLowerCase(),
+          )
+        ) {
+          return false;
+        }
+
+        validatePollOptions([
+          ...existing.map((row) => row.label),
+          option.label,
+        ]);
+        await tx.insert(pollOptions).values({
+          pollId: id,
+          position: existing.length,
+          ...option,
+        });
+
+        return true;
+      }),
     latestBySource: async (guildId, source) => {
       const [row] = await db
         .select({ id: polls.id })

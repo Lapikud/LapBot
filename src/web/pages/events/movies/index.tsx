@@ -34,6 +34,10 @@ export function MoviePage({
       flash={flash}
       actions={<a href="/events/movies/new">Suggest a movie</a>}
     >
+      {holdsAny(can, movieRunners) ? (
+        <MovieNightForms list={list} server={server} />
+      ) : null}
+      <h2>Suggestions</h2>
       {list.length === 0 ? (
         <p>No suggestions yet. Be the first to suggest one.</p>
       ) : null}
@@ -46,9 +50,6 @@ export function MoviePage({
           manager={holdsAny(can, movieRunners)}
         />
       ))}
-      {holdsAny(can, movieRunners) ? (
-        <MovieNightForms list={list} server={server} />
-      ) : null}
       <WatchedList history={history} date={date} />
     </Layout>
   );

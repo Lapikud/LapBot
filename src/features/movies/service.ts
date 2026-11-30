@@ -1,6 +1,9 @@
-import { maxOptionLength } from '~/features/polls/rules';
+import { isPollOpen, maxOptionLength } from '~/features/polls/rules';
+import type { Mentions } from '~/core/message';
+import type { Logger } from '~/core/ports/logger';
 import { movieLabel, movieLinks, validateLinks } from './rules';
 import { parseFutureWhen, parseWhen } from '~/core/helpers/time';
+import { sequential } from '~/core/helpers/async';
 import { UserError } from '~/core/errors';
 import type { Actor } from '~/core/actor';
 import { type Authorizer } from '~/core/ports/authorization';
@@ -21,6 +24,9 @@ export interface MovieNight {
   channelId: string;
   closes?: string;
   count?: number;
+  title?: string;
+  description?: string;
+  mentions?: Mentions;
 }
 
 export interface MovieSuggestionRequest {
@@ -36,11 +42,12 @@ interface Deps {
   polls: PollService;
   events: EventService;
   authz: Authorizer;
+  log: Logger;
   timezone: string;
 }
 
 export function createMovieService(deps: Deps) {
-  const { movies, polls, events, authz, timezone, catalog } = deps;
+  const { movies, polls, events, authz, log, timezone, catalog } = deps;
 
   const lookup = async (
     title: string,
@@ -75,10 +82,16 @@ export function createMovieService(deps: Deps) {
   const moviePoll = async (
     actor: Actor,
     channelId: string,
-    count: number | undefined,
     closesAt: Date,
+    options: {
+      count?: number | undefined;
+      mentions?: Mentions | undefined;
+    } = {},
   ) => {
-    const candidates = await movies.unwatched(actor.guildId, count ?? 10);
+    const candidates = await movies.unwatched(
+      actor.guildId,
+      options.count ?? 5,
+    );
 
     if (candidates.length < 2) {
       throw new UserError(
@@ -98,6 +111,7 @@ export function createMovieService(deps: Deps) {
       })),
       closesAt,
       source: pollSource,
+      mentions: options.mentions ?? {},
     };
   };
 
@@ -116,7 +130,18 @@ export function createMovieService(deps: Deps) {
 
     const movie = await movies.find(poll.guildId, Number(winner.ref));
 
-    await events.decide(event.id, nightDetails(movie));
+    const details = nightDetails(movie);
+
+    await events.decide(event.id, {
+      title: event.title === '🎬 Movie night' ? details.title : event.title,
+      description:
+        event.description === 'Vote below on what we watch.'
+          ? details.description
+          : [`Chosen movie: ${movieLabel(movie)}`, event.description]
+              .filter(Boolean)
+              .join('\n\n')
+              .slice(0, 1500),
+    });
     await movies.recordScreening({
       guildId: poll.guildId,
       suggestionId: movie.id,
@@ -126,12 +151,57 @@ export function createMovieService(deps: Deps) {
     });
   });
 
+  const addToActiveVotes = async (movie: MovieSuggestion) => {
+    const option = {
+      label: movieLabel(movie).slice(0, maxOptionLength),
+      ref: String(movie.id),
+      url: movieLinks(movie)[0]?.url ?? null,
+    };
+    const open = await polls.openBySource(movie.guildId, pollSource);
+
+    await Promise.all(
+      open
+        .filter((poll) => isPollOpen(poll))
+        .map((poll) => polls.appendOption(poll.id, option)),
+    );
+  };
+
+  const syncOpenVotes = async (guildId: string) => {
+    const open = await polls.openBySource(guildId, pollSource);
+
+    await Promise.all(
+      open
+        .filter((poll) => isPollOpen(poll))
+        .map(async (poll) => {
+          const candidates = await movies.unwatched(
+            guildId,
+            10,
+            poll.createdAt,
+          );
+
+          await sequential(candidates, (movie) =>
+            polls.appendOption(
+              poll.id,
+              {
+                label: movieLabel(movie).slice(0, maxOptionLength),
+                ref: String(movie.id),
+                url: movieLinks(movie)[0]?.url ?? null,
+              },
+              false,
+            ),
+          );
+          await polls.refresh(poll.id);
+        }),
+    );
+  };
+
   return {
+    syncOpenVotes,
     suggest: async (actor: Actor, request: MovieSuggestionRequest) => {
       const links = validateLinks(request.links ?? []);
       const details = await lookup(request.title, request.year);
 
-      return movies.suggest({
+      const movie = await movies.suggest({
         guildId: actor.guildId,
         suggestedBy: actor.userId,
         title: details?.title ?? request.title,
@@ -143,6 +213,17 @@ export function createMovieService(deps: Deps) {
         trailerUrl: details?.trailerUrl ?? null,
         links,
       });
+
+      try {
+        await addToActiveVotes(movie);
+      } catch (error) {
+        log.warn(
+          { error, movieId: movie.id },
+          'Movie saved but open vote update failed',
+        );
+      }
+
+      return movie;
     },
     addLinks: async (actor: Actor, id: number, links: readonly string[]) => {
       const movie = await requireOwned(actor, id);
@@ -167,15 +248,20 @@ export function createMovieService(deps: Deps) {
       movieRunners,
       async (
         actor,
-        request: { count?: number; closes?: string; channelId: string },
+        request: {
+          count?: number;
+          closes?: string;
+          channelId: string;
+          mentions?: Mentions;
+        },
       ) =>
         polls.publish(
           actor,
           await moviePoll(
             actor,
             request.channelId,
-            request.count,
             parseFutureWhen(request.closes ?? '2d', timezone),
+            { count: request.count, mentions: request.mentions },
           ),
         ),
     ),
@@ -190,7 +276,7 @@ export function createMovieService(deps: Deps) {
         organizerId: actor.userId,
         channelId: night.channelId,
         capacity: night.capacity ?? null,
-        mentions: {},
+        mentions: night.mentions ?? {},
         reminderMinutes: [60],
         icons: true,
       };
@@ -200,6 +286,10 @@ export function createMovieService(deps: Deps) {
         const posted = await events.publish(actor, {
           ...event,
           ...nightDetails(movie),
+          ...(night.title !== undefined && { title: night.title }),
+          ...(night.description !== undefined && {
+            description: night.description,
+          }),
         });
 
         await movies.recordScreening({
@@ -216,15 +306,15 @@ export function createMovieService(deps: Deps) {
       const poll = await moviePoll(
         actor,
         night.channelId,
-        night.count,
         night.closes === undefined
           ? startsAt
           : parseFutureWhen(night.closes, timezone),
+        { count: night.count },
       );
       const posted = await events.publish(actor, {
         ...event,
-        title: '🎬 Movie night',
-        description: 'Vote below on what we watch.',
+        title: night.title ?? '🎬 Movie night',
+        description: night.description ?? 'Vote below on what we watch.',
       });
       const { id } = await polls.publish(actor, poll);
 

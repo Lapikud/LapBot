@@ -130,6 +130,7 @@ export function compose(
     polls,
     events,
     authz,
+    log: log.child({ service: 'movies' }),
     timezone,
   });
   const birthdays = createBirthdayService({
@@ -171,7 +172,16 @@ export function compose(
     eventCommands(events, directory, timezone, eventSuggestions),
     birthdayCommands(birthdays),
     pollCommands(polls, directory),
-    movieCommands(movies),
+    {
+      ...movieCommands(movies),
+      start: async () => {
+        await Promise.all(
+          [...client.guilds.cache.keys()].map((guildId) =>
+            movies.syncOpenVotes(guildId),
+          ),
+        );
+      },
+    },
     {
       name: 'web',
       permissions: [{ id: webAccess, description: 'Open the web dashboard' }],

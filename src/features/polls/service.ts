@@ -54,12 +54,16 @@ export function createPollService(deps: Deps) {
       return;
     }
 
+    const view = withMentions(
+      pollView(poll, await polls.results(poll)),
+      poll.mentions,
+    );
+
     if (
-      !(await messenger.edit(
-        poll.channelId,
-        poll.messageId,
-        withMentions(pollView(poll, await polls.results(poll)), poll.mentions),
-      ))
+      !(await messenger.edit(poll.channelId, poll.messageId, {
+        ...view,
+        mentions: {},
+      }))
     ) {
       log.warn({ pollId: id }, 'Poll message or channel was deleted');
     }
@@ -185,6 +189,43 @@ export function createPollService(deps: Deps) {
     latestBySource: (guildId: string, source: string) =>
       polls.latestBySource(guildId, source),
     open: (guildId: string) => polls.open(guildId),
+    openBySource: (guildId: string, source: string) =>
+      polls.openBySource(guildId, source),
+    refresh,
+    appendOption: async (
+      id: number,
+      option: { label: string; ref: string; url: string | null },
+      refreshNow = true,
+    ) => {
+      if (await polls.appendOption(id, option)) {
+        const poll = await polls.find(id);
+
+        if (refreshNow) {
+          try {
+            await refresh(id);
+          } catch (error) {
+            log.warn(
+              { error, pollId: id },
+              'Could not refresh poll after adding an option',
+            );
+          }
+        }
+
+        if (option.url !== null && poll !== undefined) {
+          try {
+            await messenger.send(poll.channelId, {
+              content: `🎬 Poll #${id} gained a movie: ${option.label}`,
+              embeds: [{ title: option.label, url: option.url }],
+            });
+          } catch (error) {
+            log.warn(
+              { error, pollId: id },
+              'Could not post the new movie link',
+            );
+          }
+        }
+      }
+    },
     create: async (actor: Actor, request: PollRequest) => {
       await authz.require(actor, 'poll:create');
 

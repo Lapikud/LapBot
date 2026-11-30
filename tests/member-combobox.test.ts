@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
+import { renderToString } from 'hono/jsx/dom/server';
+import { MemberPicker } from '~/web/pages/settings/permissions/picker';
 
 type Listener = (event?: unknown) => void;
 
@@ -109,4 +111,27 @@ it('debounces member suggestions and opens the chosen member', async () => {
   expect(input.value).toBe('123');
   expect(submitted).toBe(true);
   expect(list.hidden).toBe(true);
+
+  submitted = false;
+  input.value = 'mari';
+  list.hidden = false;
+  list.handlers.get('click')?.({
+    target: { closest: () => list.children[0] },
+  });
+
+  expect(input.value).toBe('123');
+  expect(submitted).toBe(true);
+});
+
+it('renders member suggestions as a clickable listbox', () => {
+  const html = renderToString(
+    MemberPicker({
+      name: 'member',
+      label: 'Member grants',
+      query: undefined,
+      matches: undefined,
+    }),
+  );
+
+  expect(html).toMatch(/<ul[^>]*id="member-options"[^>]*role="listbox"/);
 });

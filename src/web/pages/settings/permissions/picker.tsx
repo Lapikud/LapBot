@@ -71,9 +71,10 @@ export function MemberPicker({
             Open
           </button>
         </fieldset>
-        <select
+        <ul
           id={`${name}-options`}
           class="suggestions"
+          role="listbox"
           aria-label={`${label} suggestions`}
           hidden
         />

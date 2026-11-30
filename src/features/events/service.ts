@@ -453,7 +453,7 @@ export function createEventService(deps: Deps) {
       return { event, attendees: await events.attendees(event.id) };
     },
     publish: async (actor: Actor, input: NewEvent) => {
-      await requirePostable(directory, actor, input.channelId);
+      await requirePostable(directory, actor, input.channelId, input.mentions);
 
       return publish(input);
     },
