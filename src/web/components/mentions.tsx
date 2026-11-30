@@ -24,20 +24,27 @@ function suggestionsOf(server: Server): Suggestion[] {
 export function MentionPicker({
   server,
   mentions = {},
-}: Readonly<{ server: Server; mentions?: Mentions | undefined }>) {
+  id = 'mention',
+  script = true,
+}: Readonly<{
+  server: Server;
+  mentions?: Mentions | undefined;
+  id?: string;
+  script?: boolean;
+}>) {
   const suggestions = suggestionsOf(server);
   const labels = new Map(suggestions.map(({ value, label }) => [value, label]));
   const selected = [
     ...(mentions.everyone === true ? ['everyone'] : []),
     ...(mentions.here === true ? ['here'] : []),
-    ...(mentions.roles ?? []).map((id) => `role:${id}`),
-    ...(mentions.users ?? []).map((id) => `user:${id}`),
+    ...(mentions.roles ?? []).map((roleId) => `role:${roleId}`),
+    ...(mentions.users ?? []).map((userId) => `user:${userId}`),
   ];
 
   return (
     <fieldset class="mentions">
       <legend>Mention</legend>
-      <label htmlFor="mention-search">Search roles and members</label>
+      <label htmlFor={`${id}-search`}>Search roles and members</label>
       <ul class="chips" aria-label="Mentioned">
         {selected.map((value) => (
           <li key={value}>
@@ -54,18 +61,18 @@ export function MentionPicker({
         ))}
       </ul>
       <input
-        id="mention-search"
+        id={`${id}-search`}
         type="text"
-        list="mention-suggestions"
+        list={`${id}-suggestions`}
         placeholder="Type @ to search roles and members"
         autocomplete="off"
       />
-      <datalist id="mention-suggestions">
+      <datalist id={`${id}-suggestions`}>
         {suggestions.map(({ value, label }) => (
           <option key={value} value={label} data-mention={value} />
         ))}
       </datalist>
-      <script src="/mentions.js" defer />
+      {script && <script src="/mentions.js" defer />}
     </fieldset>
   );
 }

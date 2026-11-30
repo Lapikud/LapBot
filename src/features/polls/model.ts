@@ -73,6 +73,11 @@ export interface PollRepository {
   ) => Promise<Poll | undefined>;
   setMessage: (id: number, messageId: string) => Promise<void>;
   open: (guildId: string) => Promise<Poll[]>;
+  openBySource: (guildId: string, source: string) => Promise<Poll[]>;
+  appendOption: (
+    id: number,
+    option: { label: string; ref: string; url: string | null },
+  ) => Promise<boolean>;
   latestBySource: (
     guildId: string,
     source: string,

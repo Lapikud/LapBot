@@ -366,12 +366,14 @@ describe('movies', () => {
         polls,
         events,
         authz,
+        log: shared.log,
         timezone: shared.timezone,
       });
 
       return {
         movies,
         polls,
+        events,
         pollRepository,
         messenger,
         member: actor({ guildId: snowflake(), userId: snowflake() }),
@@ -379,6 +381,155 @@ describe('movies', () => {
     };
 
     const suggestion = (title: string) => ({ title, year: null, note: null });
+
+    it('adds new suggestions to an open movie vote and keeps existing votes', async () => {
+      const { movies, polls, member, messenger } = setup();
+
+      await movies.suggest(member, suggestion('Akira'));
+      await movies.suggest(member, suggestion('Paprika'));
+      const poll = await movies.vote(member, { channelId: 'c', count: 2 });
+      const first = poll.options[0];
+
+      if (!first) {
+        throw new Error('Missing first option');
+      }
+
+      await polls.vote(member, poll.id, [first.id]);
+
+      const newMovie = await movies.suggest(member, suggestion('Perfect Blue'));
+      const updated = await polls.latestBySource(member.guildId, 'movies');
+
+      if (!updated) {
+        throw new Error('Missing movie poll');
+      }
+
+      expect(updated.options.map((option) => option.ref)).toContain(
+        String(newMovie.id),
+      );
+      expect(updated.options).toHaveLength(3);
+      expect((await polls.results(updated)).voters).toBe(1);
+      expect(messenger.edit).toHaveBeenCalled();
+    });
+
+    it('reports a saved suggestion as successful when Discord poll refresh fails', async () => {
+      const { movies, member, messenger } = setup();
+
+      await movies.suggest(member, suggestion('Akira'));
+      await movies.suggest(member, suggestion('Paprika'));
+      await movies.vote(member, { channelId: 'c', count: 2 });
+      messenger.edit.mockRejectedValueOnce(new Error('Discord unavailable'));
+
+      await expect(
+        movies.suggest(member, suggestion('Perfect Blue')),
+      ).resolves.toHaveProperty('title', 'Perfect Blue');
+      expect(
+        (await movies.unwatched(member.guildId)).map((movie) => movie.title),
+      ).toContain('Perfect Blue');
+    });
+
+    it('posts the link for a new option beside the open movie vote', async () => {
+      const { movies, member, messenger } = setup();
+
+      await movies.suggest(member, suggestion('Akira'));
+      await movies.suggest(member, suggestion('Paprika'));
+      const poll = await movies.vote(member, { channelId: 'c', count: 2 });
+      const sentBefore = messenger.send.mock.calls.length;
+
+      await movies.suggest(member, {
+        ...suggestion('Perfect Blue'),
+        links: ['https://letterboxd.com/film/perfect-blue/'],
+      });
+      const links = messenger.send.mock.calls.slice(sentBefore);
+
+      expect(links).toHaveLength(1);
+      expect(links[0]?.[0]).toBe('c');
+      expect(links[0]?.[1].content).toContain(`Poll #${poll.id}`);
+      expect(links[0]?.[1].embeds?.[0]?.url).toBe(
+        'https://letterboxd.com/film/perfect-blue/',
+      );
+    });
+
+    it('backfills saved suggestions into an existing open vote only once', async () => {
+      const { movies, pollRepository, member } = setup();
+
+      await movies.suggest(member, suggestion('Akira'));
+      await movies.suggest(member, suggestion('Paprika'));
+      const older = await movies.suggest(member, suggestion('Solaris'));
+      const poll = await movies.vote(member, { channelId: 'c', count: 2 });
+      const later = await createMovieRepository(testDb()).suggest({
+        guildId: member.guildId,
+        suggestedBy: member.userId,
+        title: 'Perfect Blue',
+        year: null,
+        note: null,
+        tmdbId: null,
+        overview: null,
+        posterUrl: null,
+        trailerUrl: null,
+        links: [],
+      });
+
+      await movies.syncOpenVotes(member.guildId);
+      await movies.syncOpenVotes(member.guildId);
+      const updated = await pollRepository.find(poll.id);
+
+      expect(
+        updated?.options.filter((option) => option.ref === String(later.id)),
+      ).toHaveLength(1);
+      expect(
+        updated?.options.some((option) => option.ref === String(older.id)),
+      ).toBe(false);
+      expect(updated?.options).toHaveLength(3);
+    });
+
+    it('lets a movie night customize its message and mentions', async () => {
+      const { movies, member, messenger } = setup();
+      const movie = await movies.suggest(member, suggestion('Akira'));
+
+      await movies.night(member, {
+        start: '2030-01-02 19:00',
+        channelId: 'c',
+        movieId: movie.id,
+        title: 'Friday screening',
+        description: 'Bring snacks',
+        mentions: { users: ['123'] },
+      });
+      const sent = messenger.send.mock.calls.map(([, message]) => message);
+
+      expect(
+        sent.some(
+          (message) =>
+            message.content?.includes('Friday screening\nBring snacks') ===
+              true && message.mentions?.users?.includes('123') === true,
+        ),
+      ).toBe(true);
+    });
+
+    it('keeps custom movie night text after the vote decides a film', async () => {
+      const { movies, polls, events, member } = setup();
+
+      await movies.suggest(member, suggestion('Akira'));
+      await movies.suggest(member, suggestion('Paprika'));
+      const { event } = await movies.night(member, {
+        start: '2030-01-02 19:00',
+        channelId: 'c',
+        title: 'Friday screening',
+        description: 'Bring snacks',
+      });
+      const poll = await polls.latestBySource(member.guildId, 'movies');
+
+      if (!poll?.options[0]) {
+        throw new Error('Missing movie vote');
+      }
+
+      await polls.vote(member, poll.id, [poll.options[0].id]);
+      await polls.close(member, poll.id);
+      const updated = await events.attendees(member, event.id);
+
+      expect(updated.event.title).toBe('Friday screening');
+      expect(updated.event.description).toContain('Bring snacks');
+      expect(updated.event.description).toContain('Chosen movie:');
+    });
 
     it('rejects duplicate suggestions and points out watched ones', async () => {
       const { movies, member } = setup();

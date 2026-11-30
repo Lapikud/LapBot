@@ -185,6 +185,39 @@ export function createPollService(deps: Deps) {
     latestBySource: (guildId: string, source: string) =>
       polls.latestBySource(guildId, source),
     open: (guildId: string) => polls.open(guildId),
+    openBySource: (guildId: string, source: string) =>
+      polls.openBySource(guildId, source),
+    appendOption: async (
+      id: number,
+      option: { label: string; ref: string; url: string | null },
+    ) => {
+      if (await polls.appendOption(id, option)) {
+        const poll = await polls.find(id);
+
+        try {
+          await refresh(id);
+        } catch (error) {
+          log.warn(
+            { error, pollId: id },
+            'Could not refresh poll after adding an option',
+          );
+        }
+
+        if (option.url !== null && poll !== undefined) {
+          try {
+            await messenger.send(poll.channelId, {
+              content: `🎬 Poll #${id} gained a movie: ${option.label}`,
+              embeds: [{ title: option.label, url: option.url }],
+            });
+          } catch (error) {
+            log.warn(
+              { error, pollId: id },
+              'Could not post the new movie link',
+            );
+          }
+        }
+      }
+    },
     create: async (actor: Actor, request: PollRequest) => {
       await authz.require(actor, 'poll:create');
 

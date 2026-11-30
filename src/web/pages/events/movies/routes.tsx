@@ -5,6 +5,7 @@ import {
   field,
   flashOf,
   formatter,
+  mentionsFrom,
   owns,
   type Env,
   type WebDeps,
@@ -83,10 +84,12 @@ export function movieRoutes({
       const form = await c.req.formData();
       const count = field(form, 'count');
       const closes = field(form, 'closes');
+      const mentions = mentionsFrom(form);
       const poll = await services.movies.vote(c.var.actor, {
         channelId: field(form, 'channelId') ?? '',
         ...(count !== undefined && { count: Number(count) }),
         ...(closes !== undefined && { closes }),
+        mentions,
       });
 
       return back(c, '/events/movies', {
@@ -99,6 +102,8 @@ export function movieRoutes({
       const location = field(form, 'location');
       const capacity = field(form, 'capacity');
       const closes = field(form, 'closes');
+      const title = field(form, 'title');
+      const description = field(form, 'description');
       const { movie, event } = await services.movies.night(c.var.actor, {
         start: field(form, 'start') ?? '',
         channelId: field(form, 'channelId') ?? '',
@@ -106,6 +111,9 @@ export function movieRoutes({
         ...(location !== undefined && { location }),
         ...(capacity !== undefined && { capacity: Number(capacity) }),
         ...(closes !== undefined && { closes }),
+        ...(title !== undefined && { title }),
+        ...(description !== undefined && { description }),
+        mentions: mentionsFrom(form),
       });
 
       return back(c, '/events/movies', {

@@ -796,6 +796,7 @@ describe('dashboard access', () => {
             polls,
             events,
             authz,
+            log: silentLog,
             timezone: 'Europe/Tallinn',
           }),
           birthdays: createBirthdayService({
