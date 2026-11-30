@@ -17,6 +17,7 @@ import { toActor } from '~/discord/interactions/actor';
 import { bySubcommand, deferred } from './handlers';
 import type { Feature } from '~/discord/contracts';
 import { respond } from '~/discord/interactions/responses';
+import { mentionOption, typedMentions } from '~/discord/interactions/mentions';
 
 const linkLine = (links: readonly MovieLink[]) =>
   links.map(({ label, url }) => `[${label}](${url})`).join(' · ');
@@ -85,13 +86,14 @@ const data = new SlashCommandBuilder()
       .addIntegerOption((o) =>
         o
           .setName('count')
-          .setDescription('How many movies (default 10)')
+          .setDescription('How many movies (default 5)')
           .setMinValue(2)
           .setMaxValue(maxPollOptions),
       )
       .addStringOption((o) =>
         o.setName('closes').setDescription('When voting ends (default 2d)'),
       )
+      .addStringOption(mentionOption)
       .addChannelOption((o) =>
         o
           .setName('channel')
@@ -112,6 +114,16 @@ const data = new SlashCommandBuilder()
           .setRequired(true),
       )
       .addIntegerOption(movieOption)
+      .addStringOption((o) =>
+        o.setName('title').setDescription('Message title').setMaxLength(200),
+      )
+      .addStringOption((o) =>
+        o
+          .setName('description')
+          .setDescription('Message description')
+          .setMaxLength(1500),
+      )
+      .addStringOption(mentionOption)
       .addStringOption((o) =>
         o.setName('location').setDescription('Where').setMaxLength(200),
       )
@@ -219,6 +231,7 @@ export function movieCommands(movies: MovieService): Feature {
                 interaction.channelId,
               ...(count !== null && { count }),
               ...(closes !== null && { closes }),
+              ...typedMentions(interaction),
             });
 
             await respond(
@@ -230,6 +243,8 @@ export function movieCommands(movies: MovieService): Feature {
             const movieId = interaction.options.getInteger('movie');
             const location = interaction.options.getString('location');
             const capacity = interaction.options.getInteger('capacity');
+            const title = interaction.options.getString('title');
+            const description = interaction.options.getString('description');
             const { movie, event } = await movies.night(
               toActor(interaction.member),
               {
@@ -240,6 +255,9 @@ export function movieCommands(movies: MovieService): Feature {
                 ...(movieId !== null && { movieId }),
                 ...(location !== null && { location }),
                 ...(capacity !== null && { capacity }),
+                ...(title !== null && { title }),
+                ...(description !== null && { description }),
+                ...typedMentions(interaction),
               },
             );
 

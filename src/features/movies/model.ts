@@ -46,7 +46,11 @@ export interface WatchedMovie {
 export interface MovieRepository {
   suggest: (suggestion: NewSuggestion) => Promise<MovieSuggestion>;
   find: (guildId: string, id: number) => Promise<MovieSuggestion>;
-  unwatched: (guildId: string, limit?: number) => Promise<MovieSuggestion[]>;
+  unwatched: (
+    guildId: string,
+    limit?: number,
+    since?: Date,
+  ) => Promise<MovieSuggestion[]>;
   remove: (id: number) => Promise<void>;
   setLinks: (id: number, links: readonly string[]) => Promise<void>;
   recordScreening: (screening: Screening) => Promise<number>;

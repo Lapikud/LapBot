@@ -20,9 +20,20 @@ export function ChannelSelect({
   server,
   name = 'channelId',
   selected,
-}: Readonly<{ server: Server; name?: string; selected?: string }>) {
+  id,
+}: Readonly<{
+  server: Server;
+  name?: string;
+  selected?: string;
+  id?: string;
+}>) {
   return (
-    <Select name={name} label="Channel" required>
+    <Select
+      name={name}
+      {...(id === undefined ? {} : { id })}
+      label="Channel"
+      required
+    >
       <ChannelOptions
         server={server}
         {...(selected !== undefined && { selected })}

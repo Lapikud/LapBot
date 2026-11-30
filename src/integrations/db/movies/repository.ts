@@ -1,4 +1,13 @@
-import { and, asc, desc, eq, isNotNull, isNull, notExists } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  notExists,
+} from 'drizzle-orm';
 import type { MovieRepository } from '~/features/movies/model';
 import type { Db } from '../client';
 import { normalizeTitle } from '~/features/movies/rules';
@@ -96,7 +105,7 @@ export function createMovieRepository(db: Db): MovieRepository {
 
       return row;
     },
-    unwatched: async (guildId, limit = 25) => {
+    unwatched: async (guildId, limit, since) => {
       return await db
         .select()
         .from(movieSuggestions)
@@ -105,10 +114,13 @@ export function createMovieRepository(db: Db): MovieRepository {
             eq(movieSuggestions.guildId, guildId),
             isNull(movieSuggestions.removedAt),
             notExists(watched(db)),
+            ...(since === undefined
+              ? []
+              : [gt(movieSuggestions.createdAt, since)]),
           ),
         )
         .orderBy(asc(movieSuggestions.createdAt))
-        .limit(limit);
+        .limit(limit ?? 25);
     },
     remove: async (id) => {
       await db
